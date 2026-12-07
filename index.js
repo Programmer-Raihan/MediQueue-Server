@@ -10,6 +10,7 @@ const JWKS = createRemoteJWKSet(
 const port = process.env.PORT || 8000
 const cors = require('cors')
 app.use(cors())
+app.use(express.json())
 
 
 
@@ -27,9 +28,13 @@ const verifyToken = async (req, res, next) => {
 
     req.user = payload;
     next();
-  } catch (error) {
-    return res.status(401).json({ message: 'Invalid token' });
-  }
+  }catch (error) {
+  console.error("Token validation failed:", error);
+
+  return res.status(401).json({
+    message: "Invalid token"
+  });
+}
 };
 
 async function connectToMongoDB() {
@@ -39,6 +44,159 @@ async function connectToMongoDB() {
     // all codes
     const db = client.db("mediqueue_db")
     const tutorsCollection = db.collection("tutors");
+
+    const bookingsCollection = db.collection("bookings");
+
+ app.post("/bookings", verifyToken, async (req, res) => {
+      try {
+        const { tutorId, studentName, studentEmail, phone } = req.body;
+
+        if (!tutorId || !studentName || !studentEmail || !phone) {
+          return res
+            .status(400)
+            .json({ message: "All booking fields are required." });
+        }
+
+        if (!ObjectId.isValid(tutorId)) {
+          return res.status(400).json({ message: "Invalid tutor ID." });
+        }
+
+        const tutorQuery = { _id: new ObjectId(tutorId) };
+        const tutor = await tutorsCollection.findOne(tutorQuery);
+
+        if (!tutor) {
+          return res.status(404).json({ message: "Tutor not found." });
+        }
+
+        const currentSlots = Number(tutor.totalSlot ?? 0);
+        if (currentSlots <= 0) {
+          return res.status(400).json({ message: "No available slots left." });
+        }
+
+        if (tutor.sessionStartDate) {
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+
+          const startDate = new Date(tutor.sessionStartDate);
+          startDate.setHours(0, 0, 0, 0);
+
+          if (!Number.isNaN(startDate.getTime()) && today < startDate) {
+            return res.status(400).json({
+              message: "Booking is not available yet for this tutor",
+            });
+          }
+        }
+
+        //decreament
+        const updatedTutorResult = await tutorsCollection.findOneAndUpdate(
+          { _id: new ObjectId(tutorId), totalSlot: { $gt: 0 } },
+          { $inc: { totalSlot: -1 } },
+          { returnDocument: "after" }
+        );
+
+        const updatedTutor = updatedTutorResult?.value ?? updatedTutorResult;
+
+        if (!updatedTutor) {
+          return res.status(400).json({ message: "No available slots left." });
+        }
+
+        const bookingDoc = {
+          tutorId,
+          tutorName: tutor.tutorName,
+          studentName: studentName.trim(),
+          studentEmail: studentEmail.trim().toLowerCase(),
+          phone: phone.trim(),
+          status: "booked",
+          createdAt: new Date().toISOString(),
+        };
+
+        const bookingResult = await bookingsCollection.insertOne(bookingDoc);
+
+        return res.status(201).json({
+          message: "Session booked successfully!",
+          bookingId: bookingResult.insertedId,
+          booking: { ...bookingDoc, _id: bookingResult.insertedId },
+          updatedSlot: updatedTutor.totalSlot,
+        });
+      } catch (err) {
+        console.error("Booking error:", err);
+        return res.status(500).json({ message: "Failed to book session." });
+      }
+    });
+    // Protected: Get logged-in user's booked sessions
+    app.get("/bookings", verifyToken, async (req, res) => {
+      try {
+        const email = req.query.email?.trim().toLowerCase();
+
+        if (!email) {
+          return res.status(400).json({ message: "Email query is required." });
+        }
+
+        // Ensure users can only fetch their own bookings
+        if (req.user?.email && req.user.email.toLowerCase() !== email) {
+          return res.status(403).json({ message: "Forbidden access." });
+        }
+
+        const result = await bookingsCollection
+          .find({ studentEmail: email })
+          .sort({ createdAt: -1 })
+          .toArray();
+
+        res.send(result);
+      } catch (err) {
+        console.error("Error fetching bookings:", err);
+        res.status(500).json({ message: "Failed to fetch booked sessions." });
+      }
+    });
+
+    // Protected: Cancel a booking
+    app.patch("/bookings/:id", verifyToken, async (req, res) => {
+      try {
+        const { id } = req.params;
+
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).json({ message: "Invalid booking ID." });
+        }
+
+        const bookingQuery = { _id: new ObjectId(id) };
+        const booking = await bookingsCollection.findOne(bookingQuery);
+
+        if (!booking) {
+          return res.status(404).json({ message: "Booking not found." });
+        }
+
+        if (
+          req.user?.email &&
+          booking.studentEmail !== req.user.email.toLowerCase()
+        ) {
+          return res.status(403).json({ message: "Forbidden access." });
+        }
+
+        if (booking.status === "cancelled") {
+          return res
+            .status(400)
+            .json({ message: "This session is already cancelled." });
+        }
+
+        await bookingsCollection.updateOne(bookingQuery, {
+          $set: { status: "cancelled" },
+        });
+
+        // Restore 1 slot to the tutor when a booked session is cancelled
+        if (booking.tutorId && ObjectId.isValid(booking.tutorId)) {
+          await tutorsCollection.updateOne(
+            { _id: new ObjectId(booking.tutorId) },
+            { $inc: { totalSlot: 1 } }
+          );
+        }
+
+        res.json({ message: "Session cancelled successfully." });
+      } catch (err) {
+        console.error("Cancel booking error:", err);
+        res.status(500).json({ message: "Failed to cancel session." });
+      }
+    });
+  
 
     app.get("/tutors", async (req, res) => {
       const cursor = tutorsCollection.find();
