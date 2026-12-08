@@ -42,10 +42,53 @@ async function connectToMongoDB() {
     await client.connect();
     console.log("You successfully connected to MongoDB!");
     const db = client.db("mediqueue_db")
-    const tutorsCollection = db.collection("tutors");
 
+
+    const tutorsCollection = db.collection("tutors");
     const bookingsCollection = db.collection("bookings");
 
+    // add tutor
+
+    app.post("/tutors", verifyToken, async (req, res) => {
+      try {
+        const {
+          createdAt,
+          createdByEmail,
+          _id,
+          ...tutorData
+        } = req.body;
+
+        if (!req.user?.email) {
+          return res.status(401).json({
+            message: "User email not found."
+          });
+        }
+
+        const newTutor = {
+          ...tutorData,
+          createdAt: new Date(),
+          createdByEmail: req.user.email
+        };
+
+        const result = await tutorsCollection.insertOne(newTutor);
+
+        res.status(201).json({
+          message: "Tutor added successfully.",
+          insertedId: result.insertedId
+        });
+
+      } catch (error) {
+        console.error("Error adding tutor:", error);
+
+        res.status(500).json({
+          message: "Failed to add tutor."
+        });
+      }
+    });
+
+
+
+    // add bookings
     app.post("/bookings", verifyToken, async (req, res) => {
       try {
         const { tutorId, studentName, studentEmail, phone } = req.body;
@@ -206,14 +249,47 @@ async function connectToMongoDB() {
     });
 
 
+    //updated get tutors by filtering
     app.get("/tutors", async (req, res) => {
-      const cursor = tutorsCollection.find();
-      const result = await cursor.toArray()
+      try {
+        const { search, startDate, endDate } = req.query;
 
-      res.send(result)
-      // console.log(result)
+        const filter = {};
 
-    })
+        // Search by tutor name
+        if (search) {
+          filter.tutorName = {
+            $regex: search,
+            $options: "i"
+          };
+        }
+
+        // Filter by registration date
+        if (startDate || endDate) {
+          filter.createdAt = {};
+
+          if (startDate) {
+            filter.createdAt.$gte = new Date(`${startDate}T00:00:00.000Z`);
+          }
+
+          if (endDate) {
+            filter.createdAt.$lte = new Date(`${endDate}T23:59:59.999Z`);
+          }
+        }
+
+        const result = await tutorsCollection.find(filter).toArray();
+
+        res.send(result);
+
+      } catch (error) {
+        console.error("Error fetching tutors:", error);
+
+        res.status(500).json({
+          message: "Failed to fetch tutors."
+        });
+      }
+    });
+
 
     app.get("/featuredTutors", async (req, res) => {
       const result = await tutorsCollection.aggregate([
@@ -223,13 +299,7 @@ async function connectToMongoDB() {
       res.send(result);
     });
 
-    // app.get("/tutors/:tutorsId", verifyToken, async (req, res) => {
-    //   const { tutorsId } = req.params;
-    //   // console.log(tutorsId)
-    //   const query = { _id: new ObjectId(tutorsId) }
-    //   const result = await tutorsCollection.findOne(query)
-    //   res.send(result)
-    // })
+
     app.get("/tutors/:tutorsId", verifyToken, async (req, res) => {
       try {
         const { tutorsId } = req.params;
