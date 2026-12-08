@@ -28,26 +28,25 @@ const verifyToken = async (req, res, next) => {
 
     req.user = payload;
     next();
-  }catch (error) {
-  console.error("Token validation failed:", error);
+  } catch (error) {
+    console.error("Token validation failed:", error);
 
-  return res.status(401).json({
-    message: "Invalid token"
-  });
-}
+    return res.status(401).json({
+      message: "Invalid token"
+    });
+  }
 };
 
 async function connectToMongoDB() {
   try {
     await client.connect();
     console.log("You successfully connected to MongoDB!");
-    // all codes
     const db = client.db("mediqueue_db")
     const tutorsCollection = db.collection("tutors");
 
     const bookingsCollection = db.collection("bookings");
 
- app.post("/bookings", verifyToken, async (req, res) => {
+    app.post("/bookings", verifyToken, async (req, res) => {
       try {
         const { tutorId, studentName, studentEmail, phone } = req.body;
 
@@ -87,6 +86,19 @@ async function connectToMongoDB() {
           }
         }
 
+        const normalizedEmail = studentEmail.trim().toLowerCase();
+
+        const existingBooking = await bookingsCollection.findOne({
+          tutorId,
+          studentEmail: normalizedEmail,
+          status: { $ne: "cancelled" },
+        });
+
+        if (existingBooking) {
+          return res.status(409).json({
+            message: "You have already booked this session.",
+          });
+        }
         //decreament
         const updatedTutorResult = await tutorsCollection.findOneAndUpdate(
           { _id: new ObjectId(tutorId), totalSlot: { $gt: 0 } },
@@ -123,7 +135,6 @@ async function connectToMongoDB() {
         return res.status(500).json({ message: "Failed to book session." });
       }
     });
-    // Protected: Get logged-in user's booked sessions
     app.get("/bookings", verifyToken, async (req, res) => {
       try {
         const email = req.query.email?.trim().toLowerCase();
@@ -132,7 +143,6 @@ async function connectToMongoDB() {
           return res.status(400).json({ message: "Email query is required." });
         }
 
-        // Ensure users can only fetch their own bookings
         if (req.user?.email && req.user.email.toLowerCase() !== email) {
           return res.status(403).json({ message: "Forbidden access." });
         }
@@ -149,7 +159,6 @@ async function connectToMongoDB() {
       }
     });
 
-    // Protected: Cancel a booking
     app.patch("/bookings/:id", verifyToken, async (req, res) => {
       try {
         const { id } = req.params;
@@ -182,7 +191,6 @@ async function connectToMongoDB() {
           $set: { status: "cancelled" },
         });
 
-        // Restore 1 slot to the tutor when a booked session is cancelled
         if (booking.tutorId && ObjectId.isValid(booking.tutorId)) {
           await tutorsCollection.updateOne(
             { _id: new ObjectId(booking.tutorId) },
@@ -196,7 +204,7 @@ async function connectToMongoDB() {
         res.status(500).json({ message: "Failed to cancel session." });
       }
     });
-  
+
 
     app.get("/tutors", async (req, res) => {
       const cursor = tutorsCollection.find();
@@ -215,14 +223,35 @@ async function connectToMongoDB() {
       res.send(result);
     });
 
-    app.get("/tutors/:tutorsId", verifyToken,async (req, res) => {
-      const { tutorsId } = req.params;
-      // console.log(tutorsId)
-      const query = { _id: new ObjectId(tutorsId) }
-      const result = await tutorsCollection.findOne(query)
-      res.send(result)
-    })
+    // app.get("/tutors/:tutorsId", verifyToken, async (req, res) => {
+    //   const { tutorsId } = req.params;
+    //   // console.log(tutorsId)
+    //   const query = { _id: new ObjectId(tutorsId) }
+    //   const result = await tutorsCollection.findOne(query)
+    //   res.send(result)
+    // })
+    app.get("/tutors/:tutorsId", verifyToken, async (req, res) => {
+      try {
+        const { tutorsId } = req.params;
 
+        if (!ObjectId.isValid(tutorsId)) {
+          return res.status(400).json({ message: "Invalid tutor ID." });
+        }
+
+        const result = await tutorsCollection.findOne({
+          _id: new ObjectId(tutorsId),
+        });
+
+        if (!result) {
+          return res.status(404).json({ message: "Tutor not found." });
+        }
+
+        res.json(result);
+      } catch (err) {
+        console.error("Error fetching tutor:", err);
+        res.status(500).json({ message: "Failed to fetch tutor." });
+      }
+    });
 
 
     return client;
