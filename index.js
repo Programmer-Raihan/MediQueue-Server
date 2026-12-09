@@ -47,8 +47,35 @@ async function connectToMongoDB() {
     const tutorsCollection = db.collection("tutors");
     const bookingsCollection = db.collection("bookings");
 
-    // add tutor
+    // User's tutors
+    app.get("/my-tutors", verifyToken, async (req, res) => {
+      try {
+        const email = req.user?.email;
 
+        if (!email) {
+          return res.status(401).json({
+            message: "User email not found."
+          });
+        }
+
+        const result = await tutorsCollection
+          .find({ createdByEmail: email })
+          .sort({ createdAt: -1 })
+          .toArray();
+
+        res.send(result);
+
+      } catch (error) {
+        console.error("Error fetching my tutors:", error);
+
+        res.status(500).json({
+          message: "Failed to fetch your tutors."
+        });
+      }
+    });
+
+
+    // add tutor
     app.post("/tutors", verifyToken, async (req, res) => {
       try {
         const {
