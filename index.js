@@ -113,7 +113,102 @@ async function connectToMongoDB() {
       }
     });
 
+    // Update tutor profile
+    app.patch("/tutors/:id", verifyToken, async (req, res) => {
+      try {
+        const { id } = req.params;
+        const email = req.user?.email;
 
+        if (!email) {
+          return res.status(401).json({
+            message: "User email not found."
+          });
+        }
+
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).json({
+            message: "Invalid tutor ID."
+          });
+        }
+
+        const {
+          _id,
+          createdAt,
+          createdByEmail,
+          ...updateData
+        } = req.body;
+
+        const result = await tutorsCollection.updateOne(
+          {
+            _id: new ObjectId(id),
+            createdByEmail: email
+          },
+          {
+            $set: updateData
+          }
+        );
+
+        if (result.matchedCount === 0) {
+          return res.status(404).json({
+            message: "Tutor not found or unauthorized."
+          });
+        }
+
+        res.json({
+          message: "Tutor updated successfully."
+        });
+
+      } catch (error) {
+        console.error("Error updating tutor:", error);
+
+        res.status(500).json({
+          message: "Failed to update tutor."
+        });
+      }
+    });
+
+
+    // Delete tutor profile
+    app.delete("/tutors/:id", verifyToken, async (req, res) => {
+      try {
+        const { id } = req.params;
+        const email = req.user?.email;
+
+        if (!email) {
+          return res.status(401).json({
+            message: "User email not found."
+          });
+        }
+
+        if (!ObjectId.isValid(id)) {
+          return res.status(400).json({
+            message: "Invalid tutor ID."
+          });
+        }
+
+        const result = await tutorsCollection.deleteOne({
+          _id: new ObjectId(id),
+          createdByEmail: email
+        });
+
+        if (result.deletedCount === 0) {
+          return res.status(404).json({
+            message: "Tutor not found or unauthorized."
+          });
+        }
+
+        res.json({
+          message: "Tutor deleted successfully."
+        });
+
+      } catch (error) {
+        console.error("Error deleting tutor:", error);
+
+        res.status(500).json({
+          message: "Failed to delete tutor."
+        });
+      }
+    });
 
     // add bookings
     app.post("/bookings", verifyToken, async (req, res) => {
