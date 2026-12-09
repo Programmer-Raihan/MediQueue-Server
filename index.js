@@ -264,6 +264,7 @@ async function connectToMongoDB() {
             message: "You have already booked this session.",
           });
         }
+        
         //decreament
         const updatedTutorResult = await tutorsCollection.findOneAndUpdate(
           { _id: new ObjectId(tutorId), totalSlot: { $gt: 0 } },
@@ -300,6 +301,8 @@ async function connectToMongoDB() {
         return res.status(500).json({ message: "Failed to book session." });
       }
     });
+
+    // get bookings
     app.get("/bookings", verifyToken, async (req, res) => {
       try {
         const email = req.query.email?.trim().toLowerCase();
@@ -323,6 +326,7 @@ async function connectToMongoDB() {
         res.status(500).json({ message: "Failed to fetch booked sessions." });
       }
     });
+
 
     app.patch("/bookings/:id", verifyToken, async (req, res) => {
       try {
@@ -414,13 +418,17 @@ async function connectToMongoDB() {
 
 
     app.get("/featuredTutors", async (req, res) => {
-      const result = await tutorsCollection.aggregate([
-        { $limit: 6 }
-      ]).toArray();
+      try {
+        const result = await tutorsCollection.aggregate([
+          { $limit: 6 }
+        ]).toArray();
 
-      res.send(result);
+        res.send(result);
+      } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: "Failed to fetch featured tutors." });
+      }
     });
-
 
     app.get("/tutors/:tutorsId", verifyToken, async (req, res) => {
       try {
