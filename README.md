@@ -46,6 +46,6 @@ MediQueue is a tutor booking platform that connects students with tutors. This r
 | PATCH | `/bookings/:id` | Update or cancel a booking |
 
 
-**Live API:** ``
+**Live API:** `https://mediqueue-client-side-ashy.vercel.app`
 
 
